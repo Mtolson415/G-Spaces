@@ -1,11 +1,34 @@
-<p align="center"><img src="docs/mark.svg" width="72" alt=""></p>
-<h1 align="center">G-Spaces</h1>
-<p align="center">Save every workspace. Restore a different layout for each display setup.</p>
-<p align="center"><strong>GNOME 51</strong> &nbsp; · &nbsp; v0.3.0 &nbsp; · &nbsp; <a href="https://mtolson415.github.io/gnome-session-restore-profiles/">Interactive gallery</a> &nbsp; · &nbsp; <a href="#install">Install</a> &nbsp; · &nbsp; <a href="https://github.com/Mtolson415/gnome-session-restore-profiles/issues">Report an issue</a></p>
+![G-Spaces — Your desk, undocked. MT systems engineering project](docs/assets/gspaces-banner.png)
+
+# G-Spaces
+
+**Save every workspace. Restore a different layout for each display setup.**
+
+GNOME Shell 51 · Wayland · v0.3.0 · MIT
+
+[Download v0.3.0 ZIP](https://github.com/Mtolson415/G-Spaces/releases/download/v0.3.0/session-restore%40local.shell-extension.zip) · [Interactive gallery](https://mtolson415.github.io/G-Spaces/) · [Install](#install) · [Report an issue](https://github.com/Mtolson415/G-Spaces/issues)
 
 Save a complete GNOME desktop arrangement for each display setup. A **Workstation** can have Development and Study layouts, and **Mobile** can have its own versions with different windows, positions and workspace counts.
 
-[Download the GNOME 51 extension](https://github.com/Mtolson415/gnome-session-restore-profiles/releases/latest) · [Recovery](RECOVERY.md) · [Privacy](PRIVACY.md) · [Agent integration](AI_INTEGRATION.md)
+[Download the GNOME 51 extension](https://github.com/Mtolson415/G-Spaces/releases/latest) · [Recovery](RECOVERY.md) · [Privacy](PRIVACY.md) · [Agent integration](AI_INTEGRATION.md)
+
+## Designed for changing desks
+
+Docking and undocking often disrupt the way an activity spans windows and workspaces. G-Spaces maintains a separate saved state for each exact display configuration. The same named activity can therefore preserve a completely different arrangement on a workstation and on a single display, without asking the compositor to change monitor configuration.
+
+[![Independent layouts for two example display setups](docs/diagrams/display-layouts.svg)](WORKFLOWS.md)
+
+| Capability | What G-Spaces does |
+| --- | --- |
+| Multiple display setups | Detect exact monitor identity and geometry; retain separate named layouts |
+| Workspace orchestration | Store workspace count, names, grouping and window placement; reorder or swap live/saved desks |
+| Controlled switching | Stabilization timer, proposed switch, cancellation, preview and manual modes |
+| Window identity | Match live UUIDs, compatible hints and nearest geometry; automatic W/S/I labels |
+| Local launch | Ask installed apps to open missing windows or assigned local documents, when enabled |
+| Recovery | Retain up to three prior layout revisions, same-setup position undo, and Review windows |
+| Local integration | Optional session-bus interface and stdio MCP client; agent requests await a user click |
+
+G-Spaces restores arrangement, not application memory. It does **not** preserve unsaved edits, terminal commands, browser tab state, passwords or closed process contents.
 
 ## Quick start
 
@@ -20,6 +43,14 @@ Save a complete GNOME desktop arrangement for each display setup. A **Workstatio
 | --- | --- |
 | ![Mobile dropdown](docs/mobile.png) | ![Review the proposed switch](docs/confirm.png) |
 
+## How switching works
+
+[![Display switch lifecycle from detection to validation, application and recovery](docs/diagrams/switch-lifecycle.svg)](ARCHITECTURE.md)
+
+A monitor event invalidates an older pending transition. After the settling interval, the extension chooses a matching destination layout, shows counts, then rechecks the live display identity, lock state and saved revision before applying. If there is no exact setup match, it asks you to save one rather than guessing.
+
+Automatic switching can complete after its countdown; set the switch mode to Preview if you want every automatic proposal to wait for a click. Manual switches and agent requests require confirmation.
+
 ## Arrange workspaces
 
 Choose **Arrange workspaces** in the grid menu to move or swap the current workspace. Undo the last reorder from the same menu. Live moves leave locked layouts intact. Save a new layout or update an unlocked one to keep the change.
@@ -31,6 +62,12 @@ In **Preferences → Layouts**, expand an unlocked layout, then **Workspace orde
 **Window assignments** shows automatic labels such as W1S1 (workspace one, leftmost screen) and I2 for a second instance. These labels change when the saved layout changes. The underlying assignment IDs stay private.
 
 For ChatGPT, the extension accepts an exact private conversation URL when exposed as a window title. If unavailable, you can optionally assign a private chat URL in Preferences. Use an ordinary conversation link, never a public share link. The app decides whether to create a separate window. For Spotify, open Mini Player in Spotify if it is missing. The extension distinguishes its role and dimensions from the main window.
+
+## How matching works
+
+[![Window identity and placement, including role and geometry matching](docs/diagrams/window-matching.svg)](ARCHITECTURE.md)
+
+Window assignment labels are display aids, not persistent identifiers. Live UUIDs, private link hints, roles and title hashes are matching signals; nearest geometry handles otherwise identical compatible instances. An app may still choose a single window, open elsewhere or refuse a requested geometry. See [application boundaries](WORKFLOWS.md#application-boundaries).
 
 ## Install
 
@@ -52,12 +89,33 @@ Log out and back in, then run `gnome-extensions enable session-restore@local`. U
 
 ![Layout management in native preferences](docs/prefs.png)
 
+## Architecture & privacy
+
+[![Local GNOME Shell, model, storage, preferences and optional local clients](docs/diagrams/architecture.svg)](ARCHITECTURE.md)
+
+All layout processing takes place in the local desktop session. The extension has no telemetry or network listener. Preferences and the Shell share a private versioned state file with atomic replacement and revision checks. Backups remain sensitive: they may include display identifiers, hashes, optional file paths and private conversation links.
+
+The optional local API is off by default. It can list layouts, preview counts and request a user-confirmed switch; it is not a general command-execution interface. [API](API.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
+
 ## Tested scope
 
-GNOME Shell 51.2 on Wayland, using isolated virtual monitors, Calculator and Text Editor. The screenshots show test data. Hardware docks, app-specific session recovery and all GNOME variants are not certified. See [compatibility](COMPATIBILITY.md).
+GNOME Shell 51.2 on Wayland, using isolated virtual monitors, Calculator and Text Editor. The screenshots show test data. Hardware docks, app-specific session recovery and all GNOME variants are not certified. ChatGPT and Spotify matching were tested with simulated records, not full live application recovery. See [compatibility](COMPATIBILITY.md) and [test evidence & reproduction](TESTING.md).
+
+## Engineering guide
+
+| Document | Read for |
+| --- | --- |
+| [Architecture](ARCHITECTURE.md) | GNOME signals, layout model, state lifecycle, restoration and matching |
+| [Workflows](WORKFLOWS.md) | Setup and activity examples, switch modes, workspace organization and app limits |
+| [Compatibility](COMPATIBILITY.md) | Supported GNOME release, display identity and compositor/application constraints |
+| [Testing](TESTING.md) | Release evidence, pure checks and the isolated Wayland test |
+| [Recovery](RECOVERY.md) | Undo, prior revisions, backup and rollback |
+| [Privacy](PRIVACY.md) / [Security](SECURITY.md) | Local records, exported fields and safe permissions |
+| [Agent integration](AI_INTEGRATION.md) / [API](API.md) | Optional session-bus and stdio request workflow |
+| [Contributing](CONTRIBUTING.md) / [Roadmap](ROADMAP.md) | Development and future work |
 
 Based on [Ruisi Lu's Session Restore](https://github.com/Ruisi-Lu/session-restore), MIT licensed. [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changes](CHANGELOG.md)
 
 ---
 
-[Michael Tolson](https://github.com/Mtolson415) · [Portfolio](https://miketolson.com/)
+**Michael Tolson** · [GitHub](https://github.com/Mtolson415) · [Portfolio](https://miketolson.com/) · [LinkedIn](https://www.linkedin.com/in/tolsonm)

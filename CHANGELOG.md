@@ -1,5 +1,10 @@
 # Changes
 
+## Documentation refresh · December 26, 2026
+
+- MTbrand project banner, four architecture and workflow diagrams, richer guide, compatibility and evidence notes.
+- Canonical G-Spaces repository and live gallery links updated; existing v0.3.0 software and release assets are unchanged.
+
 ## 0.3.0
 
 - Move and swap live workspaces, undo changes, and edit saved workspace groups.

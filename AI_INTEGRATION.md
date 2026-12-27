@@ -1,8 +1,8 @@
 # Local AI integration
 
-Enable **Preferences → Controls → Allow local agent requests**. Keep it disabled unless needed. Clients in your desktop session can read the current setup's layout names and IDs and request a preview. Each agent switch requires a click in the GNOME menu. No automatic app closure is attempted for agent requests. Confirming can start applications, open assigned documents and move extra windows to Review.
+Enable **Preferences → Controls → Allow local agent requests**. Keep it disabled unless needed. Clients in your desktop session can read the current setup's layout names and IDs and request a preview. Each agent switch requires a click in the GNOME menu. The API is not specific-agent authentication: same-session clients with access can request it. It is unavailable while the screen is locked or the monitor setup is settling. A request is not a completion acknowledgment. No automatic app closure is attempted for agent requests. Confirming can start applications, open assigned documents and move extra windows to Review.
 
-For DIOS or another local agent use the packaged helper with Python 3 and PyGObject.
+For a local AI agent or approved desktop client, use the packaged helper with Python 3 and PyGObject.
 
 ```sh
 tool="$HOME/.local/share/gnome-shell/extensions/session-restore@local/tools/session-profiles"
