@@ -5,9 +5,9 @@
   "shell-version": [
     "51"
   ],
-  "version": 3,
-  "version-name": "0.3.0",
-  "url": "https://github.com/Mtolson415/gnome-session-restore-profiles",
+  "version": 5,
+  "version-name": "0.5.0",
+  "url": "https://github.com/Mtolson415/G-Spaces",
   "session-modes": [
     "user",
     "unlock-dialog"

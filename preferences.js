@@ -1,3 +1,4 @@
+import {secret} from './keyring.js';
 import Gdk from 'gi://Gdk?version=4.0';
 import GObject from 'gi://GObject';
 import {labels,moveOrder,reorder,insertDesk,conversation,player} from './layout.js';
@@ -167,12 +168,30 @@ export function fill(window,settings){
                 for(const [index,w] of state.windows.entries()){
                     const chat=w.app==='chatgpt.desktop';
                     const title=(player(w)?'Spotify '+player(w):w.app.replace(/\.desktop$/,''))+' · '+codes[index];
-                    entry(box,title+(chat?' · private chat URL':' · document path'),(chat?w.link:w.document)??'',v=>edit(()=>{
+                    entry(box,title+(chat?(w.keyring?' · replace secured URL':' · private chat URL'):' · document path'),(chat?w.link:w.document)??'',v=>{
+                        if(chat&&v&&settings.get_boolean('secure-links')){
+                            if(l.locked)throw Error('Unlock this layout before updating it.');
+                            if(!conversation(v))throw Error('Use a private ChatGPT conversation link.');
+                            secret(uuid(),conversation(v)).then(key=>edit(()=>{
+                                const next=JSON.parse(JSON.stringify(l.state));
+                                next.windows[index].keyring=key;
+                                delete next.windows[index].link;
+                                update(l,next);
+                            })).catch(()=>toast('Could not store the link. Check your keyring.'));
+                            return;
+                        }
+                        edit(()=>{
                         if(chat&&v&&!conversation(v))throw Error('Use a private https://chatgpt.com/c/ conversation link.');
                         if(!chat&&v&&(!GLib.path_is_absolute(v)||!GLib.file_test(v,GLib.FileTest.IS_REGULAR)))throw Error('Choose an existing local file.');
                         const next=JSON.parse(JSON.stringify(l.state));
-                        if(chat)next.windows[index].link=conversation(v);
+                        if(chat){delete next.windows[index].keyring;next.windows[index].link=conversation(v);}
                         else next.windows[index].document=v;
+                        update(l,next);
+                        });
+                    });
+                    if(w.keyring)action(box,'Unlink secured conversation',()=>edit(()=>{
+                        const next=JSON.parse(JSON.stringify(l.state));
+                        delete next.windows[index].keyring;
                         update(l,next);
                     }));
                 }
@@ -183,7 +202,7 @@ export function fill(window,settings){
                             const file=d.save_finish(res).get_path();
                             const data=JSON.parse(JSON.stringify(l.state));
                             for(const w of data.windows){
-                                delete w.link;delete w.role;delete w.document;delete w.title;delete w.id;
+                                delete w.link;delete w.keyring;delete w.role;delete w.document;delete w.title;delete w.id;
                                 if(w.screen)w.screen.id='external';
                             }
                             write(file,data);toast('Exported');
@@ -215,12 +234,24 @@ export function fill(window,settings){
     }
     render();
     const switching=group(setup,'Display changes','A new connection restarts the delay. Cancel stops a pending switch.');
+    const native=group(setup,'GNOME workspace mode','System setting. Dynamic mode keeps an empty workspace. Turn it off to collapse down to one workspace using ×. Fixed mode stays in effect until you change it back.');
+    const dynamic=new Adw.SwitchRow({title:'Use GNOME dynamic workspaces'});
+    const mutter=new Gio.Settings({schema_id:'org.gnome.mutter'});
+    mutter.bind('dynamic-workspaces',dynamic,'active',0);
+    native.add(dynamic);
+    const repair=group(rules,'Smart Recovery','Repair keeps unrelated windows open. Spotify assistance only tries the accessible Open Mini Player button. Chat recovery needs a saved private link.');
+    for(const [k,title,min,max] of [['repair-delay','Verification delay (seconds)',1,20],['repair-retries','Placement retries',0,5]]){
+        const row=Adw.SpinRow.new_with_range(min,max,1);
+        row.title=title;row.value=settings.get_int(k);
+        row.connect('notify::value',()=>settings.set_int(k,row.value));
+        repair.add(row);
+    }
     const behavior=group(rules,'Window handling','Only trust apps you know can close safely. Unknown save status cannot be verified.');
     const controls=group(advanced,'Local controls','Agent access allows same-session clients to list layouts, preview counts and request a switch. You must approve the switch.');
     for(const [k,[title]] of Object.entries(options)){
         const row=new Adw.SwitchRow({title});
         settings.bind(k,row,'active',0);
-        (['agents','shortcuts'].includes(k)?controls:['review','close','launch','documents','titles'].includes(k)?behavior:switching).add(row);
+        (['auto-repair','chat-links','spotify-assist','secure-links'].includes(k)?repair:['agents','shortcuts'].includes(k)?controls:['review','close','launch','documents','titles'].includes(k)?behavior:switching).add(row);
     }
     for(const [k,title] of [['delay','Wait for displays (seconds)'],['countdown','Countdown (seconds)']]){
         const row=Adw.SpinRow.new_with_range(0,120,1);

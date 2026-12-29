@@ -27,6 +27,7 @@ export default class Probe extends Extension {
    entry.clutter_text.emit('activate');
  };
  ext.settings.set_int('delay',1); ext.settings.set_int('countdown',1);
+ ext.settings.set_boolean('preserve-empty',true);
  ext._desks(4);
  await wait(400);
  const change=async n=>{
@@ -40,6 +41,13 @@ export default class Probe extends Extension {
  calc.change_workspace_by_index(3,false); calc.make_above();
  win.move_to_monitor(2);
  await wait(600);
+ Main.overview.show();await wait(650);
+ console.log('OVERVIEW',ext.overviewButton.visible);
+ ext._organize();await wait(750);
+ await shot('organizer');
+ ext.organizer.inspect(calc);
+ await shot('controls-workspace');
+ ext.organizer.close();await wait(400);
  ext._order([3,0,1,2]);
  await wait(350);
  console.log('ORDER',calc.get_workspace().index(),win.get_workspace().index());
@@ -67,6 +75,12 @@ export default class Probe extends Extension {
  await change(1);
  console.log("SINGLE",calc.get_workspace().index(),calc.is_above());
  console.log("MOBILE",ext.active?.name,win.get_frame_rect().x); e.menu.open(); await shot("mobile"); e.menu.close();
+ win.move_resize_frame(false,20,80,650,450);
+ await wait(500);
+ const untouched=calc.get_frame_rect().x;
+ ext._repair();
+ await wait(550);
+ console.log('REPAIRED',win.get_frame_rect().x,untouched===calc.get_frame_rect().x);
  ext._request(ext.active,'preview');
  await wait(300);
  console.log('PREVIEW',e.menu.isOpen);
@@ -86,6 +100,28 @@ export default class Probe extends Extension {
  ext._apply(original.state,'layout');
  console.log('RETURN',ext.review.size);
  Gio.Subprocess.new(['gjs','-m',GLib.getenv('TEST_ROOT')+'/tests/pref-test.js'],0);
- await wait(2400);await shot('prefs');console.log('DONE');
+ await wait(2400);await shot('prefs');
+ ext.settings.set_boolean('preserve-empty',false);
+ ext._desks(4);
+ calc.change_workspace_by_index(2,false);
+ await wait(350);
+ ext._collapse(global.workspace_manager.get_workspace_by_index(2));
+ await wait(500);
+ console.log('COLLAPSE',calc.get_workspace().index(),calc.get_monitor());
+ ext._undo();await wait(500);
+ console.log('RESTORED DESK',calc.get_workspace().index());
+ ext._collapse(global.workspace_manager.get_workspace_by_index(2),true);
+ await wait(900);
+ console.log('CLOSED',!global.get_window_actors().some(a=>a.meta_window===calc));
+ Gio.Subprocess.new(['gjs','-m',GLib.getenv('TEST_ROOT')+'/tests/unsaved.js'],0);
+ await wait(1300);
+ const draft=global.get_window_actors().map(a=>a.meta_window).find(w=>w.get_gtk_application_id()==='org.example.UnsavedDraft');
+ ext._desks(4);
+ draft.change_workspace_by_index(1,false);
+ await wait(350);
+ ext._collapse(draft.get_workspace(),true);
+ await wait(800);
+ console.log('DRAFT RETAINED',ext.review.has(draft),draft.get_workspace()===ext.holding);
+ console.log('DONE');
  }
 }

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.0
+
+Added the live organizer, collapse, close with Review, targeted repair, optional keyring storage and optional Spotify accessibility assistance. Released empty desks by default.
+
 ## Documentation refresh · December 26, 2026
 
 - MTbrand project banner, four architecture and workflow diagrams, richer guide, compatibility and evidence notes.

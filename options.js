@@ -1,4 +1,10 @@
 export const options={
+    'auto-repair':['Verify placement after restoring',true],
+    'preserve-empty':['Keep saved empty workspaces',false],
+    'chat-links':['Reopen assigned private ChatGPT links',true],
+    'spotify-assist':['Try the Spotify accessibility button during repair',false],
+    'secure-links':['Use Secret Service for newly entered chat links',false],
+    overview:['Show Workspaces in Activities',true],
     auto:['Switch when displays change',true],
     startup:['Restore at login',true],
     launch:['Open missing apps',true],
@@ -12,4 +18,4 @@ export const options={
     shortcuts:['Enable custom shortcuts',false],
     agents:['Allow local agent requests',false],
 };
-export const bindings={'open-menu':'Open menu','restore-layout':'Restore layout','undo-layout':'Undo switch','pause-auto':'Toggle automatic switching'};
+export const bindings={'open-menu':'Open menu','restore-layout':'Restore layout','undo-layout':'Undo switch','pause-auto':'Toggle automatic switching','repair-layout':'Repair layout','repair-chat':'Repair ChatGPT','repair-spotify':'Repair Spotify'};

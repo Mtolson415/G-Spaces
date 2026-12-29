@@ -7,3 +7,7 @@ The extension uses private file creation and atomic replacement. It stores prefe
 Export omits paths, live IDs, title hashes and monitor IDs. It still includes workspace names, app IDs and coordinates. Review these before sharing. Disable the extension before removing state. See RECOVERY.md for locations. Same-user software can generally read these files. The agent API is off by default.
 
 Version 0.3 adds window roles and optional private ChatGPT conversation links. A matching private URL in a ChatGPT title may be captured in local state. Links can also be entered in Preferences. Layout exports remove both fields. Agent responses omit them. Private conversation links can identify a conversation. Treat local backups as sensitive. No browser history or chat body is read.
+
+## Optional integrations
+
+Keyring storage uses secret-tool for newly assigned private chat links. Existing snapshots, revisions and backups may still contain URLs. Keyring references are local. Unlinking a window leaves older references available to revisions. Remove obsolete secrets manually in Passwords and Keys when you no longer need them. Spotify assistance is opt-in and uses the local accessibility interface to look for a mini player control.

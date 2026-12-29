@@ -4,9 +4,9 @@
 
 **Save every workspace. Restore a different layout for each display setup.**
 
-GNOME Shell 51 · Wayland · v0.3.0 · MIT
+GNOME Shell 51 · Wayland · v0.5.0 · MIT
 
-[Download v0.3.0 ZIP](https://github.com/Mtolson415/G-Spaces/releases/download/v0.3.0/session-restore%40local.shell-extension.zip) · [Interactive gallery](https://mtolson415.github.io/G-Spaces/) · [Install](#install) · [Report an issue](https://github.com/Mtolson415/G-Spaces/issues)
+[Download v0.5.0 ZIP](https://github.com/Mtolson415/G-Spaces/releases/download/v0.5.0/session-restore%40local.shell-extension.zip) · [Interactive gallery](https://mtolson415.github.io/G-Spaces/) · [Install](#install) · [Report an issue](https://github.com/Mtolson415/G-Spaces/issues)
 
 Save a complete GNOME desktop arrangement for each display setup. A **Workstation** can have Development and Study layouts, and **Mobile** can have its own versions with different windows, positions and workspace counts.
 
@@ -50,6 +50,17 @@ G-Spaces restores arrangement, not application memory. It does **not** preserve 
 A monitor event invalidates an older pending transition. After the settling interval, the extension chooses a matching destination layout, shows counts, then rechecks the live display identity, lock state and saved revision before applying. If there is no exact setup match, it asks you to save one rather than guessing.
 
 Automatic switching can complete after its countdown; set the switch mode to Preview if you want every automatic proposal to wait for a click. Manual switches and agent requests require confirmation.
+
+## Organize and repair
+
+Open **Organize workspaces** from the G-Spaces menu or Activities. Drag an app to a screen or workspace. Use the arrows to reorder desks, or click ⇄ and choose a destination.
+
+- Click **⊗** to merge into the preceding desk. W1 merges into W2.
+- **Shift-click ⊗** requests normal closure. Windows that stay open go to Review. Undo can move surviving windows back but cannot reopen closed documents.
+- Choose **Repair layout** to correct the active layout without running a full profile switch.
+- Empty desks are released after startup placement by default. GNOME 51 still maintains its own dynamic workspace minimum. G-Spaces leaves the system setting untouched unless you change it in Preferences.
+
+![Workspace organizer with three virtual monitors](docs/organizer.png)
 
 ## Arrange workspaces
 

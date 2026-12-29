@@ -1,3 +1,6 @@
+import {secret} from './keyring.js';
+import {Organizer} from './organizer.js';
+import {assess,collapseTarget,summary,CHAT,SPOTIFY} from './recovery.js';
 import {compatible,player,conversation,moveOrder,labels,distance} from './layout.js';
 import St from 'gi://St';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
@@ -15,7 +18,7 @@ import {Agent} from './agent.js';
 
 const PLACE_WINDOW_S=45;
 const wm=()=>global.workspace_manager;
-const notify=msg=>Main.notify('Session Restore',msg);
+const notify=msg=>Main.notify('G-Spaces',msg);
 
 export default class SessionRestore extends Extension {
     enable() {
@@ -29,21 +32,29 @@ export default class SessionRestore extends Extension {
         this.dynamic=new Gio.Settings({schema_id:'org.gnome.mutter'}).get_boolean('dynamic-workspaces');
         this._layout=this._key();
         this.store=openStore(this._layout,this.settings);
-        this._button=new PanelMenu.Button(0.5,'Session Restore');
+        this._button=new PanelMenu.Button(0.5,'G-Spaces');
         this._button.add_child(new St.Icon({icon_name:'view-grid-symbolic',style_class:'system-status-icon'}));
         Main.panel.addToStatusArea(this.uuid,this._button);
+        this.overviewButton=new PanelMenu.Button(0,'Organize workspaces',true);
+        const shortcut=new St.Button({label:'Workspaces',can_focus:true,style_class:'panel-button'});
+        shortcut.connect('clicked',()=>this._organize());
+        this.overviewButton.add_child(shortcut);
+        Main.panel.addToStatusArea(this.uuid+'-overview',this.overviewButton,1,'left');
+        this.overviewButton.visible=false;
+        Main.overview.connectObject('showing',()=>{this.overviewButton.visible=this.opt('overview');},
+            'hiding',()=>{this.overviewButton.visible=false;},this.overviewButton);
         this._button.menu.connect('open-state-changed',(_,open)=>{
             if(open){this._reload();this._refresh();}
             else if(this.pending)this._cancel();
         });
         this._modeId=Main.sessionMode.connect('updated',()=>{
             this._button.visible=!Main.sessionMode.isLocked;
-            if(Main.sessionMode.isLocked){this._cancel();this._stopPlacing();}
+            if(Main.sessionMode.isLocked){this.organizer?.destroy();this._cancel();this._stopPlacing();}
             else if(this._deferred||this.opt('resume'))this._changed(true);
         });
         this._monitorId=Main.layoutManager.connect('monitors-changed',()=>this._changed());
         this._settingsId=this.settings.connect('changed',(_,k)=>{
-            if(k==='agents'||k==='shortcuts'||k in bindings)this._integrations();
+            if(k==='agents'||k==='shortcuts'||k in bindings||k.endsWith('-enabled'))this._integrations();
             if(!this.opt('auto') && this.pending?.automatic)this._cancel();
         });
         this._integrations();
@@ -66,6 +77,8 @@ export default class SessionRestore extends Extension {
     }
 
     disable() {
+        this.organizer?.destroy();
+        this.organizer=null;
         this._cancel();
         this._stopPlacing();
         this.agent?.destroy();
@@ -75,9 +88,14 @@ export default class SessionRestore extends Extension {
         Main.layoutManager.disconnect(this._monitorId);
         Main.sessionMode.disconnect(this._modeId);
         this.settings.disconnect(this._settingsId);
+        if(this.hideId)Main.overview.disconnect(this.hideId);
+        this.hideId=null;
+        this.overviewButton.destroy();
         this._button.destroy();
+        this._button=null;
         this._startupId=this._changeId=this._holdId=null;
         this.review.clear();
+        this.holding=null;
         this._deferred=false;
         for(const [key,{before,next}] of this.original??[]){
             if(this.wmPrefs.get_value(key).equal(next))this.wmPrefs.set_value(key,before);
@@ -102,7 +120,7 @@ export default class SessionRestore extends Extension {
         this.keys=[];
         if(!this.opt('shortcuts'))return;
         const actions=[()=>this._button.menu.toggle(),()=>this._request(this.active),
-            ()=>this._undo(),()=>this.settings.set_boolean('auto',!this.opt('auto'))];
+            ()=>this._undo(),()=>this.settings.set_boolean('auto',!this.opt('auto')),()=>this._repair(),()=>this._repair(CHAT),()=>this._repair(SPOTIFY)];
         Object.keys(bindings).forEach((k,i)=>{
             if(!this.settings.get_boolean(k+'-enabled')||!this.settings.get_strv(k).length)return;
             if(Main.wm.addKeybinding(k,this.settings,Meta.KeyBindingFlags.NONE,Shell.ActionMode.NORMAL,actions[i]))
@@ -171,6 +189,165 @@ export default class SessionRestore extends Extension {
         this._order(old.desks.map(d=>d.index()),true);
     }
 
+    _ready(){
+        return !this._changeId&&!this.pending&&!Main.sessionMode.isLocked&&this._layout===this._key();
+    }
+    _checkpoint(){
+        this._reload();
+        this.db.undo={key:this._layout,state:this._snapshot(true),last:this.parent?.last};
+        this._persist();
+    }
+    _organize(){
+        if(!this._ready()||this.organizer)return;
+        if(Main.overview.visible){
+            if(this.hideId)return;
+            this.hideId=Main.overview.connect('hidden',()=>{
+                Main.overview.disconnect(this.hideId);this.hideId=null;
+                this._organize();
+            });
+            Main.overview.hide();
+            return;
+        }
+        this._stopPlacing();
+        this.organizer=new Organizer(this);
+        this.organizer.open();
+    }
+    _moveWindow(win,desk,monitor){
+        if(!this._ready()||desk.index()<0||!this._live().some(x=>x.win===win))return;
+        this._checkpoint();
+        this.previousOrder=null;
+        this._stopPlacing();
+        this.review.delete(win);
+        if(!win.is_on_all_workspaces())win.change_workspace_by_index(desk.index(),false);
+        if(monitor!==win.get_monitor())win.move_to_monitor(monitor);
+    }
+    _collapse(desk,close=false){
+        if(!this._ready())return;
+        const index=desk.index();
+        const to=collapseTarget(index,wm().n_workspaces);
+        if(to<0||wm().get_workspace_by_index(index)!==desk)return;
+        const dest=wm().get_workspace_by_index(to);
+        const windows=desk.list_windows().filter(w=>!w.is_on_all_workspaces()&&
+            w.get_window_type()===Meta.WindowType.NORMAL&&!w.is_skip_taskbar());
+        const managed=new Set(this._live().map(x=>x.win));
+        this._checkpoint();
+        this.previousOrder=null;
+        this._stopPlacing();
+        if(this._holdId)GLib.source_remove(this._holdId);
+        this._holdId=null;
+        const names=this.wmPrefs.get_strv('workspace-names');
+        const review=close?windows.filter(w=>managed.has(w)):[];
+        let holding=this.holding;
+        if(review.length&&(!this.review.size||!holding||holding===desk||holding.index()<0)){
+            // The source desk becomes the review desk after it is moved to the end.
+            holding=desk;
+            this.holding=desk;
+        }
+        if(desk===wm().get_active_workspace())dest.activate(global.get_current_time());
+        Main.wm.keepWorkspaceAlive(dest,1800);
+        for(const win of windows){
+            if(review.includes(win)){
+                if(!this.review.has(win)){
+                    this.review.add(win);
+                    win.connectObject('unmanaged',()=>this.review.delete(win),this._button);
+                }
+                if(holding!==desk)win.change_workspace_by_index(holding.index(),false);
+            }else{
+                this.review.delete(win);
+                win.change_workspace_by_index(to,false);
+            }
+        }
+        if(this.holding===desk&&!review.length)this.holding=null;
+        if(close&&review.length&&holding===desk&&this.dynamic===false){
+            for(const w of review)w.connectObject('unmanaged',()=>{
+                if(!this.review.size&&desk.index()>=0&&wm().n_workspaces>1){
+                    const item=desk;
+                    GLib.idle_add(0,()=>{
+                        if(this.holding===item&&item.index()>=0&&wm().n_workspaces>1&&
+                            !item.list_windows().some(x=>!x.is_on_all_workspaces()))
+                            wm().remove_workspace(item,global.get_current_time());
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }
+            },this._button);
+        }
+        if(names.length)names.splice(index,1);
+        if(review.length&&holding===desk){
+            wm().reorder_workspace(desk,wm().n_workspaces-1);
+            this.deskGroups?.delete(desk);
+            Main.wm.keepWorkspaceAlive(desk,1);
+        }else{
+            wm().remove_workspace(desk,global.get_current_time());
+        }
+        if(names.length||this.wmPrefs.get_strv('workspace-names').length)
+            this._setWm('workspace-names',names);
+        for(const win of review)if(win.can_close())win.delete(global.get_current_time()||global.display.get_current_time_roundtrip());
+        if(review.length)notify('Check Review windows for apps that still need your attention.');
+    }
+    _report(app=null){
+        const windows=(this.active?.state.windows??[]).filter(w=>!this.list('ignore').includes(w.app));
+        return assess({windows},this._live(),app);
+    }
+    _fix(report){
+        for(const [saved,live] of report.moves){
+            const win=live.win;
+            this.ids.set(win,saved.id);
+            this.review.delete(win);
+            if(!saved.sticky&&win.is_on_all_workspaces())win.unstick();
+            if(!saved.sticky&&saved.ws!==live.ws)win.change_workspace_by_index(saved.ws,false);
+            this._place(win,saved);
+        }
+    }
+    _repair(app=null){
+        if(!this._ready())return;
+        this._reload();
+        if(!this.active)return notify('Choose a saved layout first.');
+        const report=this._report(app);
+        if(!report.moves.length&&!report.missing.length){
+            notify(summary(report)+(report.unknown.length?' · Chat content unverified':''));
+            return;
+        }
+        this._checkpoint();
+        this.previousOrder=null;
+        this._stopPlacing();
+        const windows=this.active.state.windows.filter(w=>!app||w.app===app);
+        const needed=Math.max(1,...windows.map(w=>w.ws+1));
+        if(needed>wm().n_workspaces)this._desks(needed);
+        this._fix(report);
+        if(report.missing.length&&this.opt('launch')){
+            // Reuse the scoped launcher, excluding all matched slots from its launch queue.
+            this._apply({...this.active.state,windows},'repair');
+        }
+        if(report.mini&&this.opt('spotify-assist'))this._tryMini();
+        this._verify(app,true);
+    }
+    _tryMini(){
+        if(this.miniJob)return;
+        try{
+            this.miniJob=Gio.Subprocess.new(['/usr/bin/python3',this.path+'/tools/spotify-mini'],Gio.SubprocessFlags.STDERR_SILENCE);
+            const job=this.miniJob;
+            job.wait_check_async(null).catch(()=>{}).finally(()=>{if(this.miniJob===job)this.miniJob=null;});
+        }catch{this.miniJob=null;}
+    }
+    _verify(app,manual){
+        if(!this.active||(!manual&&!this.opt('auto-repair')))return;
+        let retries=this.settings.get_int('repair-retries');
+        const id=this.active.id;
+        this.verifyId=GLib.timeout_add_seconds(0,this.settings.get_int('repair-delay'),()=>{
+            if(this._ready()&&this.active?.id===id){
+                const result=this._report(app);
+                if(retries-->0&&(result.moves.length||result.missing.length)){
+                    this._fix(result);
+                    return GLib.SOURCE_CONTINUE;
+                }
+                if(manual||result.missing.length||result.moves.length)
+                    notify(summary(result)+(result.mini?' · Open Mini Player in Spotify':''));
+            }
+            this.verifyId=null;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _refresh(){
         const menu=this._button.menu;
         menu.removeAll();
@@ -195,6 +372,25 @@ export default class SessionRestore extends Extension {
         }
         const setup=p?.name??(this._screens().length===1?'Mobile':'Workstation');
         menu.addAction(setup+'  ·  '+(l?.name??'Current session'),()=>{}).setSensitive(false);
+        menu.addAction('Organize workspaces',()=>this._organize());
+        if(l){
+            menu.addAction('Repair layout',()=>this._repair());
+            const status=sub('Recovery status');
+            const report=this._report();
+            status.addAction(summary(report),()=>{}).setSensitive(false);
+            if(report.unknown.length)status.addAction('Chat content unverified · '+report.unknown.length,()=>{}).setSensitive(false);
+            if(report.mini)status.addAction('Mini Player missing · open it in Spotify',()=>{}).setSensitive(false);
+            status.addAction('Repair ChatGPT windows',()=>this._repair(CHAT));
+            status.addAction('Repair Spotify windows',()=>this._repair(SPOTIFY));
+            if(this.opt('chat-links')&&this.opt('documents')&&!this.list('ignore').includes(CHAT)){
+                const codes=labels(l.state,JSON.parse(p.key));
+                l.state.windows.forEach((w,i)=>{
+                    if(w.app===CHAT&&(w.keyring||conversation(w.link)))
+                        status.addAction('Open saved chat · '+codes[i],()=>this._openChat(w).catch(()=>notify('Chat link unavailable.')));
+                });
+            }
+            status.addAction('Application integrations',()=>this.openPreferences());
+        }
         if(p?.layouts.length){
             const layouts=sub('Switch layout');
             for(const x of p.layouts)layouts.addAction(x.name+(x.locked?'  🔒':''),()=>this._request(x));
@@ -228,7 +424,8 @@ export default class SessionRestore extends Extension {
                 for(const w of s.windows){
                     const old=l.state.windows.find(a=>a.id===w.id);
                     w.document=old?.document;
-                    w.link??=old?.link;
+                    if(old?.keyring){delete w.link;w.keyring=old.keyring;}
+                    else w.link??=old?.link;
                 }
                 update(l,s);this._persist();notify('Layout updated');
             });
@@ -256,7 +453,7 @@ export default class SessionRestore extends Extension {
                 r.addAction('Request close · '+name,()=>w.delete(global.get_current_time()));
             }
         }
-        if(this.db.undo?.key===this._layout)menu.addAction('Undo last switch',()=>this._undo());
+        if(this.db.undo?.key===this._layout)menu.addAction('Undo last change',()=>this._undo());
         this._workspaceMenu(menu);
         if(l){
             const windows=sub('Window assignments');
@@ -281,6 +478,7 @@ export default class SessionRestore extends Extension {
         this._button.menu.close();
     }
     _changed(force=false){
+        this.organizer?.destroy();
         this.previousOrder=null;
         this._cancel();
         this._stopPlacing();
@@ -380,7 +578,7 @@ export default class SessionRestore extends Extension {
             if(!app||app.is_window_backed()||this.list('ignore').includes(app.get_id()))continue;
             if(!this.ids.has(win))this.ids.set(win,uuid());
             const r=win.get_frame_rect();
-            const link=app.get_id()==='chatgpt.desktop'?conversation(win.title):undefined;
+            const link=!this.opt('secure-links')&&app.get_id()==='chatgpt.desktop'?conversation(win.title):undefined;
             result.push({win,link,role:win.get_role(),sequence:win.get_stable_sequence(),id:this.ids.get(win),app:app.get_id(),ws:win.get_workspace()?.index()??0,
                 screen:screens[win.get_monitor()],rect:[r.x,r.y,r.width,r.height],
                 above:win.is_above(),sticky:win.is_on_all_workspaces(),min:win.minimized,
@@ -401,7 +599,7 @@ export default class SessionRestore extends Extension {
         return {count,names:names.slice(0,count),groups:Array.from({length:count},(_,i)=>this.deskGroups?.get(wm().get_workspace_by_index(i))??''),windows,active:Math.min(count-1,wm().get_active_workspace_index())};
     }
     _save(){
-        if(this._changeId||this.pending||Main.sessionMode.isLocked||this._key()!==this._layout)return;
+        if(this._changeId||this.pending||this.organizer||Main.sessionMode.isLocked||this._key()!==this._layout)return;
         const s=this._snapshot();
         if(!s.windows.length)return;
         this._reload();
@@ -419,11 +617,11 @@ export default class SessionRestore extends Extension {
     }
     _desks(n){
         this.dynamic=new Gio.Settings({schema_id:'org.gnome.mutter'}).get_boolean('dynamic-workspaces');
-        if(!this.dynamic)this._setWm('num-workspaces',Math.min(36,n));
+        if(!this.dynamic&&this.wmPrefs.get_int('num-workspaces')!==n)this._setWm('num-workspaces',Math.min(36,n));
         for(let i=wm().n_workspaces;i<n;i++)wm().append_new_workspace(false,global.get_current_time());
         for(let i=0;i<n;i++){
             const desk=wm().get_workspace_by_index(i);
-            if(desk)Main.wm.keepWorkspaceAlive(desk,65000);
+            if(desk)Main.wm.keepWorkspaceAlive(desk,this.opt('preserve-empty')?65000:8000);
         }
     }
     _hold(win,n){
@@ -442,6 +640,7 @@ export default class SessionRestore extends Extension {
             !state.windows.some(w=>w.app===x.app);
     }
     _apply(state,mode,startup=false,agent=false,closable=[]){
+        const originalState=state;
         state={...state,windows:state.windows.filter(w=>!this.list('ignore').includes(w.app))};
         this._stopPlacing();
         this.previousOrder=null;
@@ -451,16 +650,16 @@ export default class SessionRestore extends Extension {
         const returning=new Set(plan.pairs.map(([,x])=>x.win));
         const holding=this.opt('review')&&(extras.length||[...this.review].some(w=>!returning.has(w)));
         const n=state.count;
-        if(!['launch','select'].includes(mode)){
+        if(!['launch','select','repair'].includes(mode)){
             if(this._holdId)GLib.source_remove(this._holdId);
             this._holdId=null;
             this._desks(n+(holding?1:0));
             this.deskGroups=new Map();
             state.groups?.forEach((group,i)=>this.deskGroups.set(wm().get_workspace_by_index(i),group));
-            if(this.dynamic&&!state.legacy)this._holdId=GLib.timeout_add_seconds(0,50,()=>{
+            if(this.dynamic&&!state.legacy&&this.opt('preserve-empty'))this._holdId=GLib.timeout_add_seconds(0,50,()=>{
                 for(let i=0;i<n;i++){
                     const desk=wm().get_workspace_by_index(i);
-                    if(desk)Main.wm.keepWorkspaceAlive(desk,65000);
+                    if(desk)Main.wm.keepWorkspaceAlive(desk,this.opt('preserve-empty')?65000:8000);
                 }
                 return GLib.SOURCE_CONTINUE;
             });
@@ -468,7 +667,7 @@ export default class SessionRestore extends Extension {
             for(const win of this.review)if(!returning.has(win))this._hold(win,n);
         }
         for(const [saved,live] of plan.pairs){
-            if(mode==='launch')continue;
+            if(mode==='launch'||mode==='repair')continue;
             this.review.delete(live.win);
             this.ids.set(live.win,saved.id);
             if(!saved.sticky&&live.win.is_on_all_workspaces())live.win.unstick();
@@ -479,7 +678,7 @@ export default class SessionRestore extends Extension {
             this._hold(x.win,n);
             if(!agent&&closable.includes(x.id)&&this._canClose(x,state))x.win.delete(global.get_current_time());
         }
-        if(this.dynamic&&!['launch','select'].includes(mode)&&!state.legacy){
+        if(this.dynamic&&!['launch','select','repair'].includes(mode)&&!state.legacy){
             const target=n+(holding?1:0);
             for(let i=wm().n_workspaces-1;i>=target;i--){
                 const desk=wm().get_workspace_by_index(i);
@@ -488,8 +687,9 @@ export default class SessionRestore extends Extension {
             }
         }
         if(extras.length)notify('Check '+extras.length+' extra window(s) in Review windows.');
-        if(!['launch','select'].includes(mode)&&!state.legacy)
+        if(!['launch','select','repair'].includes(mode)&&!state.legacy)
             wm().get_workspace_by_index(state.active)?.activate(global.get_current_time());
+        if(mode==='full'&&!agent&&this.active?.state===originalState)this._verify(null,false);
         if(mode==='layout'||!this.opt('launch'))return;
         this._pending=plan.left.filter(w=>!this.list('ignore').includes(w.app));
         if(!this._pending.length)return;
@@ -532,7 +732,7 @@ export default class SessionRestore extends Extension {
             try{
                 const app=Shell.AppSystem.get_default().lookup_app(w.app);
                 if(!app){notify('Missing application: '+w.app);continue;}
-                if(w.app==='chatgpt.desktop'&&conversation(w.link)&&this.opt('documents')&&!agent){
+                if(w.app===CHAT&&(conversation(w.link)||w.keyring)&&this.opt('documents')&&this.opt('chat-links')&&!agent){
                     this.chatQueue.push(w);
                     this._nextChat();
                     launched.add(w.app);
@@ -548,13 +748,21 @@ export default class SessionRestore extends Extension {
         }
     }
 
-    _nextChat(){
+    async _openChat(w,queued=false){
+        const key=this._layout;
+        const uri=w.keyring?await secret(w.keyring):conversation(w.link);
+        if(!this._button||!uri||key!==this._key()||Main.sessionMode.isLocked||
+            !this.opt('chat-links')||!this.opt('documents')||(queued&&this.openingChat!==w))return;
+        const app=Shell.AppSystem.get_default().lookup_app(CHAT);
+        app.get_app_info().launch_uris([uri],global.create_app_launch_context(0,w.ws));
+    }
+
+    async _nextChat(){
         if(this.openingChat||!this.chatQueue?.length)return;
         const w=this.chatQueue.shift();
         this.openingChat=w;
         try{
-            const app=Shell.AppSystem.get_default().lookup_app('chatgpt.desktop');
-            app.get_app_info().launch_uris([conversation(w.link)],global.create_app_launch_context(0,w.ws));
+            await this._openChat(w,true);
         }catch{
             this.openingChat=null;
             notify('ChatGPT could not open the saved conversation.');
@@ -593,6 +801,9 @@ export default class SessionRestore extends Extension {
         else if(!saved.min&&win.minimized)win.unminimize();
     }
     _stopPlacing() {
+        if(this.verifyId)GLib.source_remove(this.verifyId);
+        this.verifyId=null;
+        if(this.miniJob){this.miniJob.force_exit();this.miniJob=null;}
         if(this._lateMini)global.display.disconnect(this._lateMini);
         this._lateMini=null;
         if(this._chatIdle)GLib.source_remove(this._chatIdle);

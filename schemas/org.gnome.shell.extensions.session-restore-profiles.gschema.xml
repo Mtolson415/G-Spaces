@@ -25,4 +25,18 @@
 <key name="undo-layout-enabled" type="b"><default>true</default></key>
 <key name="restore-layout-enabled" type="b"><default>true</default></key>
 <key name="pause-auto-enabled" type="b"><default>true</default></key>
+<key name="repair-layout" type="as"><default>[]</default></key>
+<key name="repair-layout-enabled" type="b"><default>true</default></key>
+<key name="repair-chat" type="as"><default>[]</default></key>
+<key name="repair-chat-enabled" type="b"><default>true</default></key>
+<key name="repair-spotify" type="as"><default>[]</default></key>
+<key name="repair-spotify-enabled" type="b"><default>true</default></key>
+<key name="auto-repair" type="b"><default>true</default></key>
+<key name="preserve-empty" type="b"><default>false</default></key>
+<key name="chat-links" type="b"><default>true</default></key>
+<key name="spotify-assist" type="b"><default>false</default></key>
+<key name="repair-delay" type="i"><range min="1" max="20"/><default>3</default></key>
+<key name="repair-retries" type="i"><range min="0" max="5"/><default>2</default></key>
+<key name="overview" type="b"><default>true</default></key>
+<key name="secure-links" type="b"><default>false</default></key>
 </schema></schemalist>

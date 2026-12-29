@@ -4,8 +4,9 @@ cd "$(dirname "$0")"
 glib-compile-schemas --strict schemas
 for file in *.js; do node --check "$file"; done
 node tests/model.mjs
+node tests/recovery.mjs
 mkdir -p dist
 archive=dist/session-restore@local.shell-extension.zip
 rm -f "$archive"
-zip -q "$archive" *.js metadata.json LICENSE schemas/*.xml schemas/gschemas.compiled tools/session-profiles
+zip -q "$archive" *.js metadata.json LICENSE schemas/*.xml schemas/gschemas.compiled tools/session-profiles tools/spotify-mini
 unzip -tq "$archive"

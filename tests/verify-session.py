@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 log = Path(sys.argv[1]).read_text()
-for event in ['ORDER 0 1','ORDER BACK 3 0','DESK 3 true','DOCK Development 2','SINGLE 0 false','MOBILE Development 60',
-              'PREVIEW true','UNDO true','CANCEL true','REVIEW 1','RETURN 0','PREF READY','DONE']:
+for event in ['REPAIRED 60 true','COLLAPSE 1','RESTORED DESK 2','CLOSED true','ORDER 0 1','ORDER BACK 3 0','DESK 3 true','DOCK Development 2','SINGLE 0 false','MOBILE Development 60',
+              'PREVIEW true','UNDO true','CANCEL true','REVIEW 1','RETURN 0','PREF READY','OVERVIEW true','DRAFT PROMPT true','DRAFT RETAINED true true','DONE']:
     assert event in log, event
 counts = []
 for line in log.splitlines():

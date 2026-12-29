@@ -46,3 +46,7 @@ Do **not** run its probe inside your regular graphical session. The script creat
 This is a documentation refresh, not a new software release. The existing pure model suite was rerun against the unmodified source in a temporary directory on December 26, 2026; both “Layout checks passed” and “Assignment and workspace checks passed” were reported. No new headless GNOME, physical dock or live application test was performed.
 
 [Compatibility](COMPATIBILITY.md) · [Roadmap](ROADMAP.md)
+
+## Organizer and recovery
+
+The isolated session checks the overview entry, repair, workspace collapse and undo, normal close, and retention of a disposable GTK draft whose close handler opens a prompt. The fixture checks Review behavior without relying on an application exposing an unsaved flag. Pointer gestures, physical monitor reconnects and third-party application integrations still require manual validation.
